@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Juragan Warung & Romansa v1.0</title>
+  <script src="https://jsdelivr.net"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
+    body { background: #f0f2f5; margin: 0; padding: 15px; color: #222; }
+    .container { max-width: 600px; margin: auto; background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+    h1, h2, h3 { margin-top: 0; color: #1b4332; }
+    .hidden { display: none !important; }
+    .btn { background: #2d6a4f; color: #fff; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; margin: 2px; }
+    .btn:hover { background: #1b4332; }
+    .btn-danger { background: #d00000; }
+    .btn-warn { background: #e85d04; }
+    .btn-sec { background: #5c677d; }
+    input { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #ccc; border-radius: 6px; }
+    .stats-bar { background: #d8f3dc; padding: 12px; border-radius: 8px; margin-bottom: 15px; display: flex; justify-content: space-between; flex-wrap: wrap; font-weight: bold; font-size: 14px; }
+    .tabs { display: flex; gap: 5px; margin-bottom: 15px; border-bottom: 2px solid #eee; padding-bottom: 8px; }
+    .tab-btn { flex: 1; padding: 8px; background: #e9ecef; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    .tab-btn.active { background: #2d6a4f; color: white; }
+    .card { border: 1px solid #ddd; padding: 12px; border-radius: 8px; margin-bottom: 10px; background: #fafafa; }
+    .card-title { font-weight: bold; font-size: 15px; margin-bottom: 4px; }
+    .card-sub { font-size: 12px; color: #555; margin-bottom: 8px; }
+    .emotion-tag { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; background: #ffe5ec; color: #c9184a; }
+    .log-box { background: #222; color: #00ff88; font-family: monospace; font-size: 12px; padding: 10px; height: 110px; overflow-y: auto; border-radius: 6px; margin-top: 15px; }
+  </style>
+</head>
+
+  <body>
+
+<div class="container">
+  <!-- LAYAR LOGIN SANTAI -->
+  <div id="auth-screen">
+    <h2>🏪 Juragan Warung & Romansa</h2>
+    <p style="font-size:13px; color:#555;">Masukkan Username & Password bebas (min. 4 karakter) untuk mulai atau lanjut bermain.</p>
+    <input type="text" id="username" placeholder="Username (contoh: juragan99)">
+    <input type="password" id="password" placeholder="Password bebas (contoh: 1234)">
+    <button class="btn" style="width:100%; padding:12px; font-size:15px;" onclick="handleAuth()">Masuk / Daftar Baru</button>
+    <p id="auth-msg" style="color:red; font-size:13px;"></p>
+  </div>
+
+  <!-- LAYAR GAME UTAMA -->
+  <div id="game-screen" class="hidden">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <strong id="player-label">Juragan</strong>
+      <div>
+        <button class="btn btn-sec" onclick="saveGame(true)">💾 Simpan</button>
+        <button class="btn btn-danger" onclick="logout()">Keluar</button>
+      </div>
+    </div>
+
+    <div class="stats-bar">
+      <div>💰 Saldo: <span id="ui-money">Rp0</span></div>
+      <div>📅 Hari ke-<span id="ui-day">1</span> (<span id="ui-timer">15</span>d)</div>
+      <div>👶 Anak: <span id="ui-children">0</span></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('warung', this)">🏪 Warung</button>
+      <button class="tab-btn" onclick="switchTab('aset', this)">🏠 Aset</button>
+      <button class="tab-btn" onclick="switchTab('romansa', this)">❤️ Romansa</button>
+    </div>
+
+    <div id="tab-warung"></div>
+    <div id="tab-aset" class="hidden"></div>
+    <div id="tab-romansa" class="hidden"></div>
+
+    <div class="log-box" id="game-log"></div>
+  </div>
+</div>
+
+    <script>
+  // ==========================================
+  // 1. KONFIGURASI SUPABASE (GANTI DENGAN MILIK ANDA)
+  // ==========================================
+  const SUPABASE_URL = 'https://supabase.co';
+  const SUPABASE_ANON_KEY = 'KUNCI-ANON-PUBLIC-ANDA';
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  // ==========================================
+  // 2. DATA MASTER GAME
+  // ==========================================
+  const WARUNG_TYPES = {
+    kecil: { name: 'Warung Kecil (Kios)', income: 250000, rent: 1500000, buy: 150000000, dp: 30000000, kpr: 1800000, sell: 127500000, emp: 0, salary: 0 },
+    sedang: { name: 'Warung Sedang (Minimarket)', income: 1000000, rent: 4000000, buy: 600000000, dp: 120000000, kpr: 6500000, sell: 510000000, emp: 2, salary: 6000000 },
+    besar: { name: 'Warung Besar (Grosir 24J)', income: 3500000, rent: 0, buy: 1500000000, dp: 300000000, kpr: 15000000, sell: 1275000000, emp: 5, salary: 17500000 }
+  };
+
+  const ASSETS_MASTER = [
+    { id: 'mobil1', cat: 'mobil', name: 'Mobil Keluarga Bekas', buy: 120000000, sell: 96000000, love: 15 },
+    { id: 'mobil2', cat: 'mobil', name: 'Mobil SUV Baru', buy: 550000000, sell: 440000000, love: 30 },
+    { id: 'mobil3', cat: 'mobil', name: 'Mobil Mewah Eropa', buy: 1500000000, sell: 1200000000, love: 50 },
+    { id: 'rumah1', cat: 'rumah', name: 'Rumah Sederhana', buy: 300000000, sell: 240000000, love: 20 },
+    { id: 'rumah2', cat: 'rumah', name: 'Rumah Mewah Kota', buy: 1200000000, sell: 960000000, love: 40 },
+    { id: 'vila1',  cat: 'vila',  name: 'Vila Puncak / Bali', buy: 3000000000, sell: 2400000000, love: 70 }
+  ];
+
+  const CANDIDATES = [
+    { id: 'mumun', name: 'Mumun (Janda Anak 1 - Buruh Cuci)', tier: 'Lokal', mahar: 1000000, nafkah: 6000000, ikhlasMin: 50, initChild: 1, reqText: 'Min. 1 Warung Kecil & Saldo Rp2 Jt', check: (s) => s.stores.length >= 1 && s.money >= 2000000 },
+    { id: 'zubaedah', name: 'Zubaedah (Gadis Konter)', tier: 'Lokal', mahar: 5000000, nafkah: 2500000, ikhlasMin: 70, initChild: 0, reqText: 'Min. 1 Warung Kecil & Saldo Rp10 Jt', check: (s) => s.stores.length >= 1 && s.money >= 10000000 },
+    { id: 'larasati', name: 'Ibu Larasati (Janda Juragan Kontrakan)', tier: 'Lokal', mahar: 10000000, nafkah: 4000000, ikhlasMin: 65, initChild: 0, reqText: 'Min. 1 Warung Sedang & Saldo Rp25 Jt', check: (s) => s.stores.some(w => w.type === 'sedang' || w.type === 'besar') && s.money >= 25000000 },
+    { id: 'aura', name: 'Aura Kazih (Selebgram)', tier: 'Nasional', mahar: 75000000, nafkah: 15000000, ikhlasMin: 80, initChild: 0, reqText: 'Punya Mobil & Rumah Sederhana', check: (s) => s.assets.some(a => a.startsWith('mobil')) && s.assets.includes('rumah1') },
+    { id: 'luna', name: 'Luna Mayasari (Pengusaha Butik)', tier: 'Nasional', mahar: 100000000, nafkah: 20000000, ikhlasMin: 75, initChild: 0, reqText: 'Min. 2 Warung & Mobil SUV', check: (s) => s.stores.length >= 2 && s.assets.includes('mobil2') },
+    { id: 'mariah', name: 'Mariah Kere (Penyanyi Dunia)', tier: 'Internasional', mahar: 500000000, nafkah: 75000000, ikhlasMin: 90, initChild: 0, reqText: 'Rumah Mewah & Mobil Eropa', check: (s) => s.assets.includes('rumah2') && s.assets.includes('mobil3') },
+    { id: 'lisa', name: 'Lisa Blekpik (Idol Global)', tier: 'Internasional', mahar: 750000000, nafkah: 100000000, ikhlasMin: 95, initChild: 0, reqText: 'Warung Besar, Mobil Eropa & Vila', check: (s) => s.stores.some(w => w.type === 'besar') && s.assets.includes('mobil3') && s.assets.includes('vila1') }
+  ];
+
+        // ==========================================
+  // 3. STATE GAME & WAKTU (1 HARI = 15 DETIK)
+  // ==========================================
+  let currentUser = null;
+  let gameLoop = null;
+  let secCounter = 15;
+  let state = {
+    money: 5000000,
+    day: 1,
+    children: 0,
+    stores: [{ id: Date.now(), type: 'kecil', mode: 'sewa' }],
+    assets: [],
+    wives: []
+  };
+
+  const rp = (n) => 'Rp' + Math.floor(n).toLocaleString('id-ID');
+  function addLog(msg) {
+    const box = document.getElementById('game-log');
+    box.innerHTML = `[Hari ${state.day}] ${msg}<br>` + box.innerHTML;
+  }
+
+  // ==========================================
+  // 4. SISTEM AUTH & BACKEND SUPABASE (player_saves_v2)
+  // ==========================================
+  async function handleAuth() {
+    const rawUser = document.getElementById('username').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    const password = document.getElementById('password').value;
+    const msgEl = document.getElementById('auth-msg');
+
+    if (rawUser.length < 4 || password.length < 4) {
+      msgEl.innerText = 'Username dan password minimal 4 karakter!';
+      return;
+    }
+
+    const fakeEmail = `${rawUser}@warungmadura.game`;
+    msgEl.innerText = 'Menghubungkan ke server...';
+
+    let { data, error } = await sb.auth.signInWithPassword({ email: fakeEmail, password });
+
+    if (error) {
+      const signUpRes = await sb.auth.signUp({ email: fakeEmail, password });
+      if (signUpRes.error) {
+        msgEl.innerText = 'Gagal masuk: ' + signUpRes.error.message;
+        return;
+      }
+      data = signUpRes.data;
+      currentUser = { id: data.user.id, username: rawUser };
+      await saveGame(false);
+      addLog('Akun baru dibuat! Selamat merintis usaha warung kelontong.');
+    } else {
+      currentUser = { id: data.user.id, username: rawUser };
+      await loadGame();
+    }
+
+    startGameUI();
+  }
+
+  async function loadGame() {
+    const { data, error } = await sb.from('player_saves_v2').select('game_data').eq('user_id', currentUser.id).single();
+    if (data && data.game_data) {
+      state = data.game_data;
+      addLog('Progres permainan berhasil dimuat dari server.');
+    }
+  }
+
+  async function saveGame(notify = false) {
+    if (!currentUser) return;
+    await sb.from('player_saves_v2').upsert({
+      user_id: currentUser.id,
+      username: currentUser.username,
+      game_data: state,
+      updated_at: new Date().toISOString()
+    });
+    if (notify) addLog('💾 Progres tersimpan aman di cloud!');
+  }
+
+  async function logout() {
+    await saveGame(false);
+    await sb.auth.signOut();
+    clearInterval(gameLoop);
+    location.reload();
+  }
+
+        // ==========================================
+  // 5. SIKLUS WAKTU & PERHITUNGAN EKONOMI
+  // ==========================================
+  function startGameUI() {
+    document.getElementById('auth-screen').classList.add('hidden');
+    document.getElementById('game-screen').classList.remove('hidden');
+    document.getElementById('player-label').innerText = `👤 Juragan ${currentUser.username}`;
+    renderAll();
+
+    gameLoop = setInterval(() => {
+      secCounter--;
+      if (secCounter <= 0) {
+        secCounter = 15;
+        processNewDay();
+      }
+      document.getElementById('ui-timer').innerText = secCounter;
+    }, 1000);
+  }
+
+  function processNewDay() {
+    state.day++;
+
+    let dailyIncome = 0;
+    state.stores.forEach(s => { dailyIncome += WARUNG_TYPES[s.type].income; });
+    state.money += dailyIncome;
+
+    const hasNoEmp = state.stores.some(s => s.type === 'kecil');
+    state.wives.forEach((w) => {
+      let decay = (state.wives.length > 1 ? 2 : 1) + (hasNoEmp ? 1 : 0);
+      w.love = Math.max(0, w.love - decay);
+      w.emotion = w.love >= w.ikhlasMin ? 'Ikhlas / Bahagia' : (w.love >= 35 ? 'Cemburu' : 'Marah');
+
+      if (w.pregnantDay > 0) {
+        w.pregnantDay++;
+        if (w.pregnantDay >= 270) {
+          w.pregnantDay = 0;
+          state.children++;
+          addLog(`🎉 Alhamdulillah! ${w.name} melahirkan anak! Biaya bulanan anak bertambah Rp2 Jt.`);
+        }
+      }
+    });
+
+    if (state.day % 30 === 0) {
+      let monthlyBill = 0;
+      state.stores.forEach(s => {
+        const info = WARUNG_TYPES[s.type];
+        if (s.mode === 'sewa') monthlyBill += info.rent;
+        if (s.mode === 'kpr') monthlyBill += info.kpr;
+        monthlyBill += info.salary;
+      });
+      state.wives.forEach(w => { monthlyBill += w.nafkah; });
+      monthlyBill += (state.children * 2000000);
+
+      state.money -= monthlyBill;
+      addLog(`📅 Tagihan Bulanan (Sewa/KPR, Gaji, Nafkah & Anak) terbayar: -${rp(monthlyBill)}`);
+
+      if (state.money < 0) {
+        addLog(`⚠️ Saldo minus! Keuangan rumah tangga terguncang!`);
+        state.wives = state.wives.filter(w => {
+          if (w.love < 40) {
+            addLog(`💔 ${w.name} [Marah]: "Keuangan berantakan!" Ia menggugat cerai!`);
+            return false;
+          }
+          return true;
+        });
+      }
+      saveGame(false);
+    }
+
+    renderAll();
+  }
+
+  // ==========================================
+  // 6. AKSI PEMAIN (WARUNG, ASET, ROMANSA)
+  // ==========================================
+  function openStore(type, mode) {
+    const info = WARUNG_TYPES[type];
+    let cost = mode === 'sewa' ? info.rent : (mode === 'kpr' ? info.dp : info.buy);
+    if (state.money < cost) return alert('Saldo tidak cukup!');
+
+    state.money -= cost;
+    state.stores.push({ id: Date.now(), type, mode });
+    addLog(`🏪 Berhasil buka ${info.name} (${mode.toUpperCase()})!`);
+    saveGame(false);
+    renderAll();
+  }
+
+  function closeStore(id) {
+    const idx = state.stores.findIndex(s => s.id === id);
+    if (idx === -1) return;
+    const s = state.stores[idx];
+    if (s.mode === 'beli') {
+      const sellPrice = WARUNG_TYPES[s.type].sell;
+      state.money += sellPrice;
+      addLog(`💰 Ruko/Kios terjual seharga ${rp(sellPrice)}.`);
+    } else {
+      addLog(`🚪 Sewa/KPR tempat usaha dihentikan.`);
+    }
+    state.stores.splice(idx, 1);
+    saveGame(false);
+    renderAll();
+  }
+
+  function buyAsset(id) {
+    const item = ASSETS_MASTER.find(a => a.id === id);
+    if (state.money < item.buy) return alert('Saldo tidak cukup!');
+    state.money -= item.buy;
+    state.assets.push(id);
+    state.wives.forEach(w => { w.love = Math.min(100, w.love + item.love); });
+    addLog(`✨ Membeli ${item.name}! Poin kasih sayang pasangan naik +${item.love}.`);
+    saveGame(false);
+    renderAll();
+  }
+
+  function sellAsset(index) {
+    const id = state.assets[index];
+    const item = ASSETS_MASTER.find(a => a.id === id);
+    state.money += item.sell;
+    state.assets.splice(index, 1);
+    addLog(`💸 Menjual ${item.name} seharga ${rp(item.sell)}.`);
+    saveGame(false);
+    renderAll();
+  }
+
+  function marryCandidate(candId) {
+    const c = CANDIDATES.find(x => x.id === candId);
+    if (!c.check(state)) return alert('Syarat aset/saldo belum terpenuhi!');
+    if (state.money < c.mahar) return alert('Uang mahar/resepsi tidak cukup!');
+
+    if (state.wives.length > 0) {
+      state.wives = state.wives.filter(w => {
+        if (w.love >= w.ikhlasMin) {
+          addLog(`🥹 ${w.name} [Ikhlas]: "Aku ikhlas dimadu demi kebahagiaanmu..."`);
+          return true;
+        } else {
+          addLog(`💢 ${w.name} [Marah]: "Aku tidak mau dimadu!" Ia langsung menggugat cerai!`);
+          return false;
+        }
+      });
+    }
+
+    state.money -= c.mahar;
+    if (c.initChild > 0) state.children += c.initChild;
+    state.wives.push({
+      id: c.id,
+      name: c.name,
+      nafkah: c.nafkah,
+      ikhlasMin: c.ikhlasMin,
+      love: 75,
+      emotion: 'Bahagia',
+      pregnantDay: 0
+    });
+    addLog(`💍 Sah! Resmi menikah dengan ${c.name}!`);
+    saveGame(false);
+    renderAll();
+  }
+
+  function pamperWife(idx) {
+    const cost = 1000000;
+    if (state.money < cost) return alert('Butuh Rp1.000.000 untuk ajak jalan & belanja!');
+    state.money -= cost;
+    const w = state.wives[idx];
+    w.love = Math.min(100, w.love + 20);
+    w.emotion = 'Bahagia';
+    addLog(`💐 Mengajak ${w.name} jalan-jalan (-Rp1 Jt). Status: [Bahagia] (${w.love}/100)`);
+    renderAll();
+  }
+
+  function tryPregnant(idx) {
+    const w = state.wives[idx];
+    if (w.pregnantDay > 0) return alert('Istri sedang mengandung!');
+    if (Math.random() < 0.5) {
+      w.pregnantDay = 1;
+      addLog(`🤰 Positif! ${w.name} mulai hamil (Masa tunggu 9 bulan / 270 hari game).`);
+    } else {
+      addLog(`⏳ Program hamil bersama ${w.name} belum berhasil, coba lagi nanti.`);
+    }
+    saveGame(false);
+    renderAll();
+  }
+
+  function divorceWife(idx) {
+    const w = state.wives[idx];
+    addLog(`📄 Anda menceraikan ${w.name}.`);
+    state.wives.splice(idx, 1);
+    saveGame(false);
+    renderAll();
+  }
+
+        // ==========================================
+  // 7. RENDER TAMPILAN (UI) & AUTO-LOGIN
+  // ==========================================
+  function switchTab(tabName, btn) {
+    ['warung', 'aset', 'romansa'].forEach(t => document.getElementById('tab-' + t).classList.add('hidden'));
+    document.getElementById('tab-' + tabName).classList.remove('hidden');
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  }
+
+  function renderAll() {
+    document.getElementById('ui-money').innerText = rp(state.money);
+    document.getElementById('ui-day').innerText = state.day;
+    document.getElementById('ui-children').innerText = state.children;
+
+    // Render Tab Warung
+    let htmlWarung = `<h3>Cabang Warung Anda (${state.stores.length})</h3>`;
+    state.stores.forEach(s => {
+      const info = WARUNG_TYPES[s.type];
+      htmlWarung += `<div class="card">
+        <div class="card-title">${info.name} [${s.mode.toUpperCase()}]</div>
+        <div class="card-sub">Laba: +${rp(info.income)}/hari | Karyawan: ${info.emp} orang</div>
+        <button class="btn btn-danger" onclick="closeStore(${s.id})">${s.mode === 'beli' ? 'Jual Tempat ('+rp(info.sell)+')' : 'Berhenti Sewa/KPR'}</button>
+      </div>`;
+    });
+
+    htmlWarung += `<h3>Buka Cabang Baru</h3>`;
+    Object.keys(WARUNG_TYPES).forEach(k => {
+      const info = WARUNG_TYPES[k];
+      htmlWarung += `<div class="card">
+        <div class="card-title">${info.name}</div>
+        <div class="card-sub">Laba: ${rp(info.income)}/hari | Gaji Karyawan: ${rp(info.salary)}/bln</div>
+        ${info.rent > 0 ? `<button class="btn" onclick="openStore('${k}','sewa')">Sewa (${rp(info.rent)}/bln)</button>` : ''}
+        <button class="btn btn-warn" onclick="openStore('${k}','kpr')">KPR (DP ${rp(info.dp)})</button>
+        <button class="btn btn-sec" onclick="openStore('${k}','beli')">Beli (${rp(info.buy)})</button>
+      </div>`;
+    });
+    document.getElementById('tab-warung').innerHTML = htmlWarung;
+
+    // Render Tab Aset
+    let htmlAset = `<h3>Aset Dimiliki (${state.assets.length})</h3>`;
+    state.assets.forEach((id, idx) => {
+      const item = ASSETS_MASTER.find(a => a.id === id);
+      htmlAset += `<div class="card">
+        <div class="card-title">${item.name}</div>
+        <button class="btn btn-danger" onclick="sellAsset(${idx})">Jual (${rp(item.sell)})</button>
+      </div>`;
+    });
+    htmlAset += `<h3>Beli Aset Gaya Hidup</h3>`;
+    ASSETS_MASTER.forEach(item => {
+      htmlAset += `<div class="card">
+        <div class="card-title">${item.name}</div>
+        <div class="card-sub">Harga: ${rp(item.buy)} | Bonus Kasih Sayang: +${item.love}</div>
+        <button class="btn" onclick="buyAsset('${item.id}')">Beli Tunai</button>
+      </div>`;
+    });
+    document.getElementById('tab-aset').innerHTML = htmlAset;
+
+    // Render Tab Romansa
+    let htmlRomansa = `<h3>Istri Anda (${state.wives.length})</h3>`;
+    if (state.wives.length === 0) htmlRomansa += `<p style="font-size:13px; color:#666;">Belum menikah.</p>`;
+    state.wives.forEach((w, idx) => {
+      const hamilStatus = w.pregnantDay > 0 ? `🤰 Hamil (${Math.floor(w.pregnantDay/30)} bln / ${w.pregnantDay} hr)` : 'Tidak hamil';
+      htmlRomansa += `<div class="card">
+        <div class="card-title">${w.name} <span class="emotion-tag">${w.emotion} (${w.love}/100)</span></div>
+        <div class="card-sub">Nafkah: ${rp(w.nafkah)}/bln | Syarat Ikhlas Dimadu: ≥${w.ikhlasMin} | ${hamilStatus}</div>
+        <button class="btn" onclick="pamperWife(${idx})">💐 Manjakan (-Rp1 Jt)</button>
+        <button class="btn btn-warn" onclick="tryPregnant(${idx})">👶 Program Hamil</button>
+        <button class="btn btn-danger" onclick="divorceWife(${idx})">Cerai</button>
+      </div>`;
+    });
+
+    htmlRomansa += `<h3>Daftar Calon Pasangan</h3>`;
+    CANDIDATES.forEach(c => {
+      const alreadyMarried = state.wives.some(w => w.id === c.id);
+      if (!alreadyMarried) {
+        htmlRomansa += `<div class="card">
+          <div class="card-title">[${c.tier}] ${c.name}</div>
+          <div class="card-sub">Syarat: ${c.reqText}<br>Mahar: ${rp(c.mahar)} | Nafkah: ${rp(c.nafkah)}/bln</div>
+          <button class="btn" onclick="marryCandidate('${c.id}')">💍 Lamar & Nikahi</button>
+        </div>`;
+      }
+    });
+    document.getElementById('tab-romansa').innerHTML = htmlRomansa;
+  }
+
+  // Cek sesi login otomatis saat halaman dibuka
+  window.onload = async () => {
+    const { data } = await sb.auth.getSession();
+    if (data.session) {
+      const email = data.session.user.email;
+      currentUser = { id: data.session.user.id, username: email.split('@')[0] };
+      await loadGame();
+      startGameUI();
+    }
+  };
+</script>
+</body>
+</html>
