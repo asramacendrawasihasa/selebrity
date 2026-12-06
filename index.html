@@ -166,23 +166,41 @@
   }
 
   async function loadGame() {
-    const { data, error } = await sb.from('player_saves_v2').select('game_data').eq('user_id', currentUser.id).single();
+    const { data, error } = await sb
+      .from('player_saves_v2')
+      .select('game_data')
+      .eq('user_id', currentUser.id)
+      .maybeSingle();
+
+    if (error) {
+      addLog('❌ Gagal memuat data: ' + error.message);
+      return;
+    }
     if (data && data.game_data) {
       state = data.game_data;
-      addLog('Progres permainan berhasil dimuat dari server.');
+      addLog('✅ Progres permainan berhasil dimuat dari server.');
+    } else {
+      addLog('ℹ️ Belum ada data tersimpan di server, memulai permainan baru.');
     }
   }
 
   async function saveGame(notify = false) {
     if (!currentUser) return;
-    await sb.from('player_saves_v2').upsert({
+    const { error } = await sb.from('player_saves_v2').upsert({
       user_id: currentUser.id,
       username: currentUser.username,
       game_data: state,
       updated_at: new Date().toISOString()
     });
-    if (notify) addLog('💾 Progres tersimpan aman di cloud!');
+
+    if (error) {
+      addLog('❌ GAGAL SIMPAN: ' + error.message);
+      if (notify) alert('Gagal menyimpan ke server: ' + error.message);
+    } else if (notify) {
+      addLog('💾 Progres tersimpan aman di cloud!');
+    }
   }
+
 
   async function logout() {
     await saveGame(false);
